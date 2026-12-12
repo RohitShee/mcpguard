@@ -1,0 +1,42 @@
+[project]
+name = "mcpguard"
+version = "0.0.1"
+description = "A fast policy gateway between AI agents and their MCP servers"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "msgspec>=0.19",
+    "typer>=0.12",
+    "uvloop>=0.21; sys_platform != 'win32'",
+]
+
+[project.scripts]
+mcpguard = "mcpguard.cli:app"
+
+[dependency-groups]
+dev = [
+    "mcp>=2.0",          # official SDK: used only for fake servers + test client
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mcpguard"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC"]

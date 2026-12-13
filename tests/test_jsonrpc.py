@@ -9,6 +9,7 @@ from mcpguard.jsonrpc import (
     error_reply,
     peek,
     with_id,
+    tool_error
 )
 
 
@@ -121,3 +122,21 @@ def test_with_id_round_trip():
     original = b'{"jsonrpc":"2.0","id":"abc","method":"tools/call","params":{"name":"echo"}}'
     out = with_id(peek(with_id(peek(original), 1001)), "abc")
     assert json.loads(out) == json.loads(original)
+
+#----------tool_error-------------
+
+def test_tool_error_shape():
+    msg = _one_line(tool_error(7, "Blocked by policy: writes only under /sandbox"))
+    assert msg == {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "result": {
+            "content": [{"type": "text", "text": "Blocked by policy: writes only under /sandbox"}],
+            "isError": True,
+        },
+    }
+
+
+def test_tool_error_escapes_text():
+    msg = _one_line(tool_error("a1", 'path "/etc/hosts"\nis outside /sandbox ✋'))
+    assert msg["result"]["content"][0]["text"] == 'path "/etc/hosts"\nis outside /sandbox ✋'

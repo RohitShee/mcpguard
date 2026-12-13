@@ -64,3 +64,12 @@ def with_id(env: Envelope, new_id: int | str | None) -> bytes:
         if raw:  # empty Raw means the field was absent, so skip it
             msg[field] = raw  # the encoder writes Raw bytes out as-is
     return _encoder.encode(msg) + b"\n"
+
+def tool_error(id, text) -> bytes:
+    """Encode a tool error response  as one newline-terminated line."""
+    return (
+        _encoder.encode({"jsonrpc": "2.0", "id": id,
+        "result": {"content":[{"type":"text","text":text}],
+        "isError":True}})
+        + b"\n"
+    )

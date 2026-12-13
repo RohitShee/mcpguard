@@ -1,4 +1,15 @@
-from mcpguard.jsonrpc import peek
+import json
+
+import pytest
+
+from mcpguard.jsonrpc import (
+    POLICY_DENIED,
+    RATE_LIMITED,
+    UPSTREAM_UNAVAILABLE,
+    error_reply,
+    peek,
+    with_id,
+)
 
 
 def test_request_with_params_keeps_params_raw():
@@ -23,3 +34,90 @@ def test_response():
 def test_malformed_returns_none():
     assert peek(b"not json") is None
     assert peek(b'{"id": [1, 2]}') is None  # id must be int, str or null
+
+
+# ---------- error_reply ----------
+
+
+def _one_line(out: bytes) -> dict:
+    """Every message Guard writes must be valid JSON ending in exactly one newline."""
+    assert out.endswith(b"\n")
+    assert out.count(b"\n") == 1
+    return json.loads(out)
+
+
+@pytest.mark.parametrize("msg_id", [7, "abc-123", 0])
+def test_error_reply_shape(msg_id):
+    msg = _one_line(error_reply(msg_id, POLICY_DENIED, "denied by rule #2"))
+    assert msg == {
+        "jsonrpc": "2.0",
+        "id": msg_id,
+        "error": {"code": -32001, "message": "denied by rule #2"},
+    }
+
+
+def test_error_reply_null_id():
+    # JSON-RPC answers an unparseable request with id null, so None must survive.
+    msg = _one_line(error_reply(None, UPSTREAM_UNAVAILABLE, "server down"))
+    assert msg["id"] is None and "id" in msg
+
+
+def test_error_reply_escapes_message():
+    # Quotes, newlines and unicode in a message must not break the one-line framing.
+    msg = _one_line(error_reply(1, RATE_LIMITED, 'too "fast"\nslow down ✋'))
+    assert msg["error"]["message"] == 'too "fast"\nslow down ✋'
+
+
+def test_error_codes_are_in_the_application_range():
+    for code in (POLICY_DENIED, RATE_LIMITED, UPSTREAM_UNAVAILABLE):
+        assert -32099 <= code <= -32000
+    assert len({POLICY_DENIED, RATE_LIMITED, UPSTREAM_UNAVAILABLE}) == 3
+
+
+# ---------- with_id ----------
+
+
+def test_with_id_keeps_params_bytes_identical():
+    params = b'{"b": 1,  "a":[1,2]}'  # odd spacing + key order on purpose
+    env = peek(b'{"jsonrpc":"2.0","id":7,"method":"tools/call","params":' + params + b"}")
+    out = with_id(env, 99)
+    assert params in out  # byte-for-byte: proves params was never parsed
+    msg = _one_line(out)
+    assert msg["id"] == 99 and msg["method"] == "tools/call"
+
+
+def test_with_id_on_response_keeps_result():
+    result = b'{"content":[{"type":"text","text":"hi"}],"isError":false}'
+    env = peek(b'{"jsonrpc":"2.0","id":99,"result":' + result + b"}")
+    out = with_id(env, "client-7")
+    assert result in out
+    msg = _one_line(out)
+    assert msg["id"] == "client-7" and "method" not in msg and "error" not in msg
+
+
+def test_with_id_on_error_response_keeps_error():
+    error = b'{"code":-32601,"message":"Method not found"}'
+    env = peek(b'{"jsonrpc":"2.0","id":3,"error":' + error + b"}")
+    out = with_id(env, 1)
+    assert error in out
+    assert _one_line(out)["error"]["code"] == -32601
+
+
+def test_with_id_request_without_params_is_valid_json():
+    # The trap: an absent field is an empty Raw. Encoded blindly it becomes `"params":}`.
+    env = peek(b'{"jsonrpc":"2.0","id":2,"method":"tools/list"}')
+    msg = _one_line(with_id(env, 5))
+    assert msg == {"jsonrpc": "2.0", "id": 5, "method": "tools/list"}
+
+
+def test_with_id_keeps_jsonrpc_field():
+    # A plausible "optimisation" (msgspec omit_defaults) silently drops "jsonrpc":"2.0".
+    env = peek(b'{"jsonrpc":"2.0","id":1,"method":"ping"}')
+    assert _one_line(with_id(env, 2))["jsonrpc"] == "2.0"
+
+
+def test_with_id_round_trip():
+    # Remap on the way out, map back on the way in: the original message comes back.
+    original = b'{"jsonrpc":"2.0","id":"abc","method":"tools/call","params":{"name":"echo"}}'
+    out = with_id(peek(with_id(peek(original), 1001)), "abc")
+    assert json.loads(out) == json.loads(original)

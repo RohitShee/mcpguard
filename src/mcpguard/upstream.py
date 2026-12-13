@@ -1,5 +1,4 @@
-"""One upstream MCP server, run as a child process speaking JSON-RPC over stdio.
-"""
+"""One upstream MCP server, run as a child process speaking JSON-RPC over stdio."""
 
 from __future__ import annotations
 

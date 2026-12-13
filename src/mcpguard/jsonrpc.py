@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import msgspec
 
+POLICY_DENIED = -32001
+RATE_LIMITED = -32002
+UPSTREAM_UNAVAILABLE = -32003
+
 
 class Envelope(msgspec.Struct):
     jsonrpc: str = "2.0"
@@ -28,8 +32,9 @@ class Envelope(msgspec.Struct):
         return "notification" if self.id is None else "request"
 
 
-# Reuse one decoder: building a decoder is the slow part, decoding is fast.
+# Reuse one decoder and encoder: building a decoder/encoder is the slow part, decoding,encoding is fast.
 _decoder = msgspec.json.Decoder(Envelope)
+_encoder = msgspec.json.Encoder()
 
 
 def peek(line: bytes) -> Envelope | None:
@@ -38,3 +43,24 @@ def peek(line: bytes) -> Envelope | None:
         return _decoder.decode(line)
     except (msgspec.DecodeError, msgspec.ValidationError):
         return None
+
+
+def error_reply(id: int | str | None, code: int, message: str) -> bytes:
+    """Encode a JSON-RPC error response  as one newline-terminated line."""
+    return (
+        _encoder.encode({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+        + b"\n"
+    )
+
+
+def with_id(env: Envelope, new_id: int | str | None) -> bytes:
+    """Re-encode `env` with a different id, newline-terminated.
+    params/result/error are copied as raw bytes, never parsed."""
+    msg: dict = {"jsonrpc": env.jsonrpc, "id": new_id}
+    if env.method is not None:
+        msg["method"] = env.method
+    for field in ("params", "result", "error"):
+        raw = getattr(env, field)
+        if raw:  # empty Raw means the field was absent, so skip it
+            msg[field] = raw  # the encoder writes Raw bytes out as-is
+    return _encoder.encode(msg) + b"\n"

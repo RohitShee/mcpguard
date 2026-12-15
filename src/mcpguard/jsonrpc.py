@@ -9,9 +9,14 @@ from __future__ import annotations
 
 import msgspec
 
+# Standard JSON-RPC code
+PARSE_ERROR = -32700
+
+# Guard's own codes, in the range JSON-RPC reserves for applications (-32000..-32099)
 POLICY_DENIED = -32001
 RATE_LIMITED = -32002
 UPSTREAM_UNAVAILABLE = -32003
+UPSTREAM_TIMEOUT = -32004
 
 
 class Envelope(msgspec.Struct):
